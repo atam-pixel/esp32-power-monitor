@@ -3,9 +3,12 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "driver/i2c_master.h"
+#include "onewire_bus.h"
+#include "ds18b20.h"
 
 #define SDA_PIN     32
 #define SCL_PIN     33
+#define TEMP_PIN    13
 #define INA226_ADDR 0x40
 #define REG_SHUNT   0x01
 #define REG_BUS     0x02
@@ -14,9 +17,12 @@
 typedef struct {
     float voltage;
     float current;
+    float temp_c;
 } reading_t;
 
 static i2c_master_dev_handle_t ina;
+static onewire_bus_handle_t ow_bus;
+static ds18b20_device_handle_t probe = NULL;
 static QueueHandle_t q;   // the counter between the cook and the waiter
 
 // Ask the INA226 for one register (2 bytes) and glue them into one number
@@ -37,12 +43,40 @@ static void read_ina226(reading_t *r)
     r->current = (shunt * 0.0000025f) / SHUNT_OHMS;   // 2.5 uV per step, then I = V / R
 }
 
-// COOK: reads the sensor every second, puts a plate on the counter
+// Find the DS18B20 on the 1-Wire line
+static void setup_probe(void)
+{
+    onewire_bus_config_t bus_cfg = { .bus_gpio_num = TEMP_PIN };
+    onewire_bus_rmt_config_t rmt_cfg = { .max_rx_bytes = 10 };
+    ESP_ERROR_CHECK(onewire_new_bus_rmt(&bus_cfg, &rmt_cfg, &ow_bus));
+
+    onewire_device_iter_handle_t iter;
+    onewire_device_t dev;
+    ESP_ERROR_CHECK(onewire_new_device_iter(ow_bus, &iter));
+    while (onewire_device_iter_get_next(iter, &dev) == ESP_OK) {
+        ds18b20_config_t ds_cfg = {};
+        if (ds18b20_new_device_from_enumeration(&dev, &ds_cfg, &probe) == ESP_OK) {
+            printf("Found temp probe, ID: %016llX\n", dev.address);
+            break;
+        }
+    }
+    onewire_del_device_iter(iter);
+    if (probe == NULL) {
+        printf("No temp probe found - check wiring and the 4.7k pull-up\n");
+    }
+}
+
+// COOK: reads both sensors every second, puts a plate on the counter
 static void read_task(void *arg)
 {
     reading_t r;
     while (1) {
         read_ina226(&r);
+        r.temp_c = -999.0f;   // means "no reading"
+        if (probe != NULL) {
+            ds18b20_trigger_temperature_conversion_for_all(ow_bus);
+            ds18b20_get_temperature(probe, &r.temp_c);
+        }
         xQueueSend(q, &r, portMAX_DELAY);
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
@@ -54,7 +88,8 @@ static void print_task(void *arg)
     reading_t r;
     while (1) {
         xQueueReceive(q, &r, portMAX_DELAY);
-        printf("Voltage: %.3f V   Current: %.3f A\n", r.voltage, r.current);
+        printf("Voltage: %.3f V   Current: %.3f A   Temp: %.2f C\n",
+               r.voltage, r.current, r.temp_c);
     }
 }
 
@@ -77,6 +112,8 @@ void app_main(void)
         .scl_speed_hz = 100000,
     };
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &dev_cfg, &ina));
+
+    setup_probe();
 
     q = xQueueCreate(10, sizeof(reading_t));   // counter holds 10 plates
 
