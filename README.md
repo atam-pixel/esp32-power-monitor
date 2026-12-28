@@ -2,7 +2,7 @@
 
 A battery load monitor built on an ESP32 that measures **voltage, current and temperature** in real time, logs the data to a laptop and turns it into plots. Built over winter break 2026 by Atam Bains-Khatra (2nd-year Electrical and Computer Engineering, University of Windsor).
 
-**🎥 Demo video (90 s):** _YouTube link coming soon_
+**🎥 Demo video (90 s):** [Watch on YouTube](https://youtu.be/otpuPZmPyYg)
 
 ![Monitor running next to a multimeter: the meter reads 4.80 V and the ESP32 reads 4.735 V](docs/setup_meter.jpg)
 
