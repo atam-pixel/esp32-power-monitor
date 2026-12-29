@@ -25,6 +25,12 @@ A battery load monitor built on an ESP32 that measures **voltage, current and te
 - **Current** falls with voltage, as Ohm's law predicts: V ÷ I stayed at about 21.5 Ω the whole test. The staircase shape comes from printing current to 1 mA resolution, not from the sensor.
 - **Temperature** rises fast and then flattens at about 35 °C, where the resistor sheds heat as fast as it makes it (thermal steady state).
 
+## Live web page
+
+The ESP32 joins Wi-Fi and serves a page that refreshes every 2 seconds, so you can watch voltage, current, temperature and power from a phone on the same network. As a check, 4.834 V ÷ 0.218 A ≈ 22 Ω, matching the load resistance measured with a multimeter.
+
+![Live web page on a phone: 4.834 V, 0.218 A, 18.62 °C, 1.056 W](docs/web_page.png)
+
 ## How it works
 
 ![Wiring diagram](docs/wiring.svg)
@@ -94,6 +100,15 @@ python3 logger.py        # Ctrl+C to stop; saves discharge.csv
 python3 plot.py          # saves discharge_plot.png
 ```
 
+For the Wi-Fi web page, create `main/wifi_secrets.h` with your network details (this file is in `.gitignore`, so it never goes to GitHub):
+
+```c
+#define WIFI_SSID "your wifi name"
+#define WIFI_PASS "your wifi password"
+```
+
+The ESP32 prints its address on the serial monitor at startup. Open it in a browser on the same network (2.4 GHz Wi-Fi only).
+
 Set `PORT` in `tools/logger.py` to your board's serial port (`ls /dev/cu.*` on macOS).
 
 ## What I learned
@@ -107,6 +122,5 @@ Set `PORT` in `tools/logger.py` to your board's serial port (`ls /dev/cu.*` on m
 ## Next steps
 
 - Print current to 0.1 mA so the current plot is smooth
-- Live readings on a phone through a Wi-Fi web page
 - Run a full discharge test to the cells' cutoff voltage
 - Move the circuit from breadboard to a custom PCB
