@@ -4,11 +4,13 @@ PORT = "/dev/cu.usbserial-10"
 BAUD = 115200
 pattern = re.compile(r"Voltage:\s*([-\d.]+)\s*V\s+Current:\s*([-\d.]+)\s*A\s+Temp:\s*([-\d.]+)\s*C")
 
-with serial.Serial(PORT, BAUD, timeout=2) as ser, open("discharge.csv", "w", newline="") as f:
+filename = f"discharge_{time.strftime('%Y-%m-%d_%H-%M')}.csv"   # NEW: unique name per run
+
+with serial.Serial(PORT, BAUD, timeout=2) as ser, open(filename, "w", newline="") as f:   # CHANGED: no quotes
     writer = csv.writer(f)
     writer.writerow(["time_s", "voltage_V", "current_A", "temp_C"])
     start = time.time()
-    print("Logging... press Ctrl+C to stop")
+    print(f"Logging to {filename}... press Ctrl+C to stop")   # CHANGED: shows the name
     try:
         while True:
             line = ser.readline().decode(errors="ignore").strip()
@@ -19,4 +21,4 @@ with serial.Serial(PORT, BAUD, timeout=2) as ser, open("discharge.csv", "w", new
                 f.flush()   # save to disk every line, so nothing is lost
                 print(t, *match.groups())
     except KeyboardInterrupt:
-        print("Stopped. Saved discharge.csv")
+        print(f"Stopped. Saved {filename}")   # CHANGED: real filename

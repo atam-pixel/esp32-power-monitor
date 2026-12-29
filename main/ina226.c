@@ -5,6 +5,8 @@
 #include "driver/i2c_master.h"
 #include "onewire_bus.h"
 #include "ds18b20.h"
+#include "wifi.h"
+#include "esp_http_server.h"
 
 #define SDA_PIN     32
 #define SCL_PIN     33
@@ -24,6 +26,7 @@ static i2c_master_dev_handle_t ina;
 static onewire_bus_handle_t ow_bus;
 static ds18b20_device_handle_t probe = NULL;
 static QueueHandle_t q;   // the counter between the cook and the waiter
+static reading_t latest;   // newest reading, shared with the web page
 
 // Ask the INA226 for one register (2 bytes) and glue them into one number
 static uint16_t read_reg(uint8_t reg)
@@ -88,13 +91,47 @@ static void print_task(void *arg)
     reading_t r;
     while (1) {
         xQueueReceive(q, &r, portMAX_DELAY);
+        latest = r;                // write the newest reading on the whiteboard
         printf("Voltage: %.3f V   Current: %.3f A   Temp: %.2f C\n",
                r.voltage, r.current, r.temp_c);
     }
 }
+// Runs when a phone visits http://<ESP32 address>/
+static esp_err_t root_get(httpd_req_t *req)
+{
+    char page[768];
+    snprintf(page, sizeof(page),
+        "<!DOCTYPE html><html><head>"
+        "<meta name='viewport' content='width=device-width'>"
+        "<meta http-equiv='refresh' content='2'>"          // reload every 2 seconds
+        "<title>ESP32 Power Monitor</title></head>"
+        "<body style='font-family:sans-serif;text-align:center'>"
+        "<h1>ESP32 Power Monitor</h1>"
+        "<p style='font-size:2em'>%.3f V</p>"
+        "<p style='font-size:2em'>%.3f A</p>"
+        "<p style='font-size:2em'>%.2f &deg;C</p>"
+        "<p>Power: %.3f W</p>"
+        "</body></html>",
+        latest.voltage, latest.current, latest.temp_c,
+        latest.voltage * latest.current);
+    httpd_resp_set_type(req, "text/html");
+    return httpd_resp_send(req, page, HTTPD_RESP_USE_STRLEN);
+}
+
+// Start the web server and tell it which function answers "/"
+static void start_web_server(void)
+{
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    httpd_handle_t server = NULL;
+    ESP_ERROR_CHECK(httpd_start(&server, &config));
+    httpd_uri_t root = { .uri = "/", .method = HTTP_GET, .handler = root_get };
+    httpd_register_uri_handler(server, &root);
+}
 
 void app_main(void)
 {
+    wifi_connect();
+    start_web_server();
     i2c_master_bus_config_t bus_cfg = {
         .i2c_port = I2C_NUM_0,
         .sda_io_num = SDA_PIN,
